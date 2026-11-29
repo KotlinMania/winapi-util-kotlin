@@ -1,64 +1,52 @@
 // port-lint: source console.rs
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
-
 package io.github.kotlinmania.winapiutil
 
-import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.UIntVar
-import kotlinx.cinterop.alloc
-import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.ptr
-import kotlinx.cinterop.toCPointer
-import kotlinx.cinterop.value
-import platform.windows._CONSOLE_SCREEN_BUFFER_INFO
-import platform.windows.GetConsoleMode as winGetConsoleMode
-import platform.windows.GetConsoleScreenBufferInfo as winGetConsoleScreenBufferInfo
-import platform.windows.SetConsoleMode as winSetConsoleMode
-import platform.windows.SetConsoleTextAttribute as winSetConsoleTextAttribute
+import io.github.kotlinmania.rustlang.core.intrinsics.kmDealloc
+import io.github.kotlinmania.rustlang.core.mem.AddressableLocal
+import io.github.kotlinmania.rustlang.core.mem.PrimitiveLayouts
+import io.github.kotlinmania.windowssys.windows.win32.foundation.GetLastError
+import io.github.kotlinmania.windowssys.windows.win32.system.console.GetConsoleMode
+import io.github.kotlinmania.windowssys.windows.win32.system.console.GetConsoleScreenBufferInfo
+import io.github.kotlinmania.windowssys.windows.win32.system.console.SetConsoleMode
+import io.github.kotlinmania.windowssys.windows.win32.system.console.SetConsoleTextAttribute
 
 internal actual fun getScreenBufferInfo(h: AsHandleRef): ScreenBufferInfo {
-    memScoped {
-        val info = alloc<_CONSOLE_SCREEN_BUFFER_INFO>()
-        val rc = winGetConsoleScreenBufferInfo(h.asRaw().toCPointer(), info.ptr)
+    val info = zeroedConsoleScreenBufferInfo()
+    val rc = GetConsoleScreenBufferInfo(h.asRaw(), info)
+    if (rc == 0) {
+        throw RuntimeException("GetConsoleScreenBufferInfo failed (error=${GetLastError()})")
+    }
+    return ScreenBufferInfo(info)
+}
+
+internal actual fun setConsoleTextAttributes(h: AsHandleRef, attributes: UShort) {
+    val rc = SetConsoleTextAttribute(h.asRaw(), attributes)
+    if (rc == 0) {
+        throw RuntimeException("SetConsoleTextAttribute failed (error=${GetLastError()})")
+    }
+}
+
+internal actual fun getConsoleMode(h: AsHandleRef): UInt {
+    val modeLocal = AddressableLocal(0u, PrimitiveLayouts.U32)
+    try {
+        val rc = GetConsoleMode(h.asRaw(), modeLocal.rawAddress)
         if (rc == 0) {
-            throw RuntimeException("GetConsoleScreenBufferInfo failed")
+            throw RuntimeException("GetConsoleMode failed (error=${GetLastError()})")
         }
-        return ScreenBufferInfo(
-            sizeX = info.dwSize.X,
-            sizeY = info.dwSize.Y,
-            cursorX = info.dwCursorPosition.X,
-            cursorY = info.dwCursorPosition.Y,
-            attributesValue = info.wAttributes,
-            maxWindowX = info.dwMaximumWindowSize.X,
-            maxWindowY = info.dwMaximumWindowSize.Y,
-            srWindowLeft = info.srWindow.Left,
-            srWindowTop = info.srWindow.Top,
-            srWindowRight = info.srWindow.Right,
-            srWindowBottom = info.srWindow.Bottom,
+        val modeValue by modeLocal
+        return modeValue
+    } finally {
+        kmDealloc(
+            modeLocal.rawAddress,
+            maxOf(1L, modeLocal.layout.sizeBytes),
+            maxOf(1L, modeLocal.layout.alignBytes),
         )
     }
 }
 
-internal actual fun setConsoleTextAttributes(h: AsHandleRef, attributes: UShort) {
-    val rc = winSetConsoleTextAttribute(h.asRaw().toCPointer(), attributes)
-    if (rc == 0) {
-        throw RuntimeException("SetConsoleTextAttribute failed")
-    }
-}
-
-internal actual fun getConsoleMode(h: AsHandleRef): UInt =
-    memScoped {
-        val modeVar = alloc<UIntVar>()
-        val rc = winGetConsoleMode(h.asRaw().toCPointer(), modeVar.ptr)
-        if (rc == 0) {
-            throw RuntimeException("GetConsoleMode failed")
-        }
-        modeVar.value
-    }
-
 internal actual fun setConsoleModePlatform(h: AsHandleRef, mode: UInt) {
-    val rc = winSetConsoleMode(h.asRaw().toCPointer(), mode)
+    val rc = SetConsoleMode(h.asRaw(), mode)
     if (rc == 0) {
-        throw RuntimeException("SetConsoleMode failed")
+        throw RuntimeException("SetConsoleMode failed (error=${GetLastError()})")
     }
 }
