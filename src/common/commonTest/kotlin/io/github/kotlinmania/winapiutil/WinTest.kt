@@ -3,6 +3,7 @@ package io.github.kotlinmania.winapiutil
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 // Rust std::fs::File / io::Std* / process::ChildStd* AsHandleRef impls have no common KMP stdlib equivalents.
@@ -37,31 +38,37 @@ class WinTest {
     }
 
     @Test
-    fun handleRefCloneAndAsHandleRef() {
-        val ref = HandleRef.fromRawHandle(99L)
+    fun handleRefCloneDropAndLayoutRoundTrip() {
+        val inner = HandleRefInner(file = "tracked-file", rawHandle = 99L)
+        val ref = HandleRef(inner)
         assertEquals(99L, ref.rawHandle)
         assertEquals(99L, ref.asRawHandle())
         assertEquals(99L, ref.asRaw())
-        assertNull(ref.asFile())
-        assertNull(ref.asFileMut())
+        assertEquals("tracked-file", ref.asFile())
+        assertEquals("tracked-file", ref.asFileMut())
 
         val cloned = ref.clone()
         assertEquals(99L, cloned.asRawHandle())
         assertEquals(99L, ref.asHandleRef().asRawHandle())
+
+        inner.close()
+        assertNull(inner.file)
+        assertEquals(99L, ref.asRawHandle())
+
+        val layout = handleRefTypeLayout()
+        val buf = ByteArray(layout.sizeBytes.toInt())
+        layout.writeBytes(buf, 0, HandleRef.fromRawHandle(0x12345678L))
+        assertEquals(0x12345678L, layout.readBytes(buf, 0).asRawHandle())
     }
 
     @Test
     fun fromFileWrapsReference() {
         val sentinelFile = "fake-file"
-        try {
+        assertFailsWith<UnsupportedOperationException> {
             Handle.fromFile(sentinelFile)
-        } catch (_: UnsupportedOperationException) {
-            // Expected when no Win32 CRT file handle can be extracted from Any
         }
-        try {
+        assertFailsWith<UnsupportedOperationException> {
             HandleRef.fromFile(sentinelFile)
-        } catch (_: UnsupportedOperationException) {
-            // Expected when no Win32 CRT file handle can be extracted from Any
         }
     }
 }

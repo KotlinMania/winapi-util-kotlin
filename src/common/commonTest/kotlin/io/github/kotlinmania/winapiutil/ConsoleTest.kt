@@ -1,6 +1,9 @@
 // port-lint: tests console.rs
 package io.github.kotlinmania.winapiutil
 
+import io.github.kotlinmania.windowssys.windows.win32.system.console.CONSOLE_SCREEN_BUFFER_INFO
+import io.github.kotlinmania.windowssys.windows.win32.system.console.COORD
+import io.github.kotlinmania.windowssys.windows.win32.system.console.SMALL_RECT
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -112,9 +115,9 @@ class TextAttributesTest {
     }
 
     @Test
-    fun copyProducesIndependentAttributes() {
+    fun cloneProducesIndependentAttributes() {
         val start = TextAttributes(fgColor = Color.Green, fgIntense = Intense.Yes)
-        val cur = start.copy()
+        val cur = start.clone()
         cur.fgColor = Color.Red
         cur.fgIntense = Intense.No
         assertEquals(Color.Green, start.fgColor)
@@ -122,26 +125,33 @@ class TextAttributesTest {
     }
 
     @Test
-    fun screenBufferInfoAndSmallRectAccessors() {
-        val info =
-            ScreenBufferInfo(
-                sizeX = 120,
-                sizeY = 40,
-                cursorX = 5,
-                cursorY = 10,
-                attributesValue = (FG_CYAN.toInt() or FG_INTENSITY.toInt()).toUShort(),
-                maxWindowX = 120,
-                maxWindowY = 60,
-                srWindowLeft = 0,
-                srWindowTop = 1,
-                srWindowRight = 119,
-                srWindowBottom = 39,
+    fun screenBufferInfoSmallRectAndTypeLayoutsRoundTrip() {
+        val zeroed = zeroedConsoleScreenBufferInfo()
+        assertEquals(Pair<Short, Short>(0, 0), ScreenBufferInfo(zeroed).size())
+
+        val raw =
+            CONSOLE_SCREEN_BUFFER_INFO(
+                dwSize = COORD(120, 40),
+                dwCursorPosition = COORD(5, 10),
+                wAttributes = FG_CYAN or FG_INTENSITY,
+                srWindow = SMALL_RECT(Left = 0, Top = 1, Right = 119, Bottom = 39),
+                dwMaximumWindowSize = COORD(120, 60),
             )
+        val csbiLayout = consoleScreenBufferInfoTypeLayout()
+        val csbiBytes = ByteArray(csbiLayout.sizeBytes.toInt())
+        csbiLayout.writeBytes(csbiBytes, 0, raw)
+        val info = ScreenBufferInfo(csbiLayout.readBytes(csbiBytes, 0)).clone()
+
         assertEquals(Pair<Short, Short>(120, 40), info.size())
         assertEquals(Pair<Short, Short>(5, 10), info.cursorPosition())
-        assertEquals((FG_CYAN.toInt() or FG_INTENSITY.toInt()).toUShort(), info.attributes())
+        assertEquals(FG_CYAN or FG_INTENSITY, info.attributes())
         assertEquals(Pair<Short, Short>(120, 60), info.maxWindowSize())
         assertEquals(SmallRect(left = 0, top = 1, right = 119, bottom = 39), info.windowRect())
+
+        val rectLayout = smallRectTypeLayout()
+        val rectBytes = ByteArray(rectLayout.sizeBytes.toInt())
+        rectLayout.writeBytes(rectBytes, 0, info.windowRect())
+        assertEquals(SmallRect(left = 0, top = 1, right = 119, bottom = 39), rectLayout.readBytes(rectBytes, 0))
     }
 
     @Test

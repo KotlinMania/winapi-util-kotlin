@@ -1,8 +1,10 @@
 // port-lint: tests sysinfo.rs
 package io.github.kotlinmania.winapiutil
 
+import io.github.kotlinmania.rustlang.core.result.Result
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class SysinfoTest {
     @Test
@@ -36,6 +38,27 @@ class SysinfoTest {
         assertEquals(5, ComputerNameKind.PhysicalDnsHostname.toFormat())
         assertEquals(6, ComputerNameKind.PhysicalDnsDomain.toFormat())
         assertEquals(7, ComputerNameKind.PhysicalDnsFullyQualified.toFormat())
+    }
+
+    @OptIn(ExperimentalUnsignedTypes::class)
+    @Test
+    fun checkedComputerNameBufferValidationUsesRustTryFrom() {
+        val okLen = checkedComputerNameAllocLength(16u)
+        assertTrue(okLen is Result.Ok)
+        assertEquals(16, okLen.okValue())
+
+        val overflowLen = checkedComputerNameAllocLength(UInt.MAX_VALUE)
+        assertTrue(overflowLen is Result.Err)
+        assertEquals("GetComputerNameExW buffer length overflowed usize", overflowLen.errValue())
+
+        val wideHost = ushortArrayOf('H'.code.toUShort(), 'O'.code.toUShort(), 'S'.code.toUShort(), 'T'.code.toUShort(), 0u)
+        val decoded = decodeComputerNameWideBuffer(len1 = 5u, len2 = 4u, buf = wideHost)
+        assertTrue(decoded is Result.Ok)
+        assertEquals("HOST", decoded.okValue())
+
+        val mismatch = decodeComputerNameWideBuffer(len1 = 4u, len2 = 4u, buf = wideHost)
+        assertTrue(mismatch is Result.Err)
+        assertTrue(mismatch.errValue().contains("expected length strictly less than 4 but got 4"))
     }
 
     @Test

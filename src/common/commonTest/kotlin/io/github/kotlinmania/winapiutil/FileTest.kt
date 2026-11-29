@@ -2,6 +2,7 @@
 package io.github.kotlinmania.winapiutil
 
 import io.github.kotlinmania.windowssys.windows.win32.foundation.FILETIME
+import io.github.kotlinmania.windowssys.windows.win32.storage.filesystem.BY_HANDLE_FILE_INFORMATION
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -100,23 +101,30 @@ class FileTest {
     }
 
     @Test
-    fun informationAccessorsReturnAllFields() {
-        val created = FILETIME(dwLowDateTime = 1u, dwHighDateTime = 2u)
-        val accessed = FILETIME(dwLowDateTime = 3u, dwHighDateTime = 4u)
-        val written = FILETIME(dwLowDateTime = 0u, dwHighDateTime = 0u)
-        val info =
-            Information(
-                fileAttributesValue = FILE_ATTRIBUTE_HIDDEN.toUInt(),
-                creationTime = created,
-                lastAccessTime = accessed,
-                lastWriteTime = written,
-                volumeSerialNumberValue = 0xCAFEBABEu,
-                fileSizeHigh = 0u,
-                fileSizeLow = 512u,
-                numberOfLinksValue = 3u,
-                fileIndexHigh = 0u,
-                fileIndexLow = 7u,
+    fun informationAccessorsAndZeroedLayoutRoundTrip() {
+        val zeroed = zeroedByHandleFileInformation()
+        assertEquals(0u, zeroed.dwFileAttributes)
+        assertNull(Information(zeroed).creationTime())
+
+        val raw =
+            BY_HANDLE_FILE_INFORMATION(
+                dwFileAttributes = FILE_ATTRIBUTE_HIDDEN.toUInt(),
+                ftCreationTime = FILETIME(dwLowDateTime = 1u, dwHighDateTime = 2u),
+                ftLastAccessTime = FILETIME(dwLowDateTime = 3u, dwHighDateTime = 4u),
+                ftLastWriteTime = FILETIME(dwLowDateTime = 0u, dwHighDateTime = 0u),
+                dwVolumeSerialNumber = 0xCAFEBABEu,
+                nFileSizeHigh = 0u,
+                nFileSizeLow = 512u,
+                nNumberOfLinks = 3u,
+                nFileIndexHigh = 0u,
+                nFileIndexLow = 7u,
             )
+        val layout = byHandleFileInformationTypeLayout()
+        val buf = ByteArray(layout.sizeBytes.toInt())
+        layout.writeBytes(buf, 0, raw)
+        val decodedRaw = layout.readBytes(buf, 0)
+        val info = Information(decodedRaw).clone()
+
         assertEquals(FILE_ATTRIBUTE_HIDDEN, info.fileAttributes())
         assertTrue(info.isHidden())
         assertEquals((2uL shl 32) or 1uL, info.creationTime())
@@ -126,5 +134,10 @@ class FileTest {
         assertEquals(512uL, info.fileSize())
         assertEquals(3uL, info.numberOfLinks())
         assertEquals(7uL, info.fileIndex())
+
+        val ftLayout = fileTypeLayout()
+        val ftBuf = ByteArray(ftLayout.sizeBytes.toInt())
+        ftLayout.writeBytes(ftBuf, 0, FileType(FILE_TYPE_DISK).clone())
+        assertTrue(ftLayout.readBytes(ftBuf, 0).isDisk())
     }
 }

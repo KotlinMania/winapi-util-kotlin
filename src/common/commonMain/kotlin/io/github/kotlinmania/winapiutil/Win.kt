@@ -1,6 +1,9 @@
 // port-lint: source win.rs
 package io.github.kotlinmania.winapiutil
 
+import io.github.kotlinmania.rustlang.core.mem.PrimitiveLayouts
+import io.github.kotlinmania.rustlang.core.mem.TypeLayout
+import io.github.kotlinmania.rustlang.core.ops.drop.Drop
 import io.github.kotlinmania.windowssys.windows.win32.foundation.HANDLE
 
 /**
@@ -42,7 +45,7 @@ public class Handle private constructor(
      */
     public fun asFileMut(): Any? = file
 
-    override fun asHandleRef(): HandleRef = HandleRef(rawHandle)
+    override fun asHandleRef(): HandleRef = HandleRef.fromRawHandle(asRawHandle())
 
     override fun close() {
         if (!closed) {
@@ -105,9 +108,10 @@ public class Handle private constructor(
 internal class HandleRefInner(
     internal var file: Any? = null,
     internal val rawHandle: HANDLE = 0L,
-) {
-    fun drop() {
-        // Avoids closing the underlying raw handle
+) : Drop {
+    override fun drop() {
+        // Clears any tracked file reference without closing rawHandle.
+        this.file.also { this.file = null }
     }
 }
 
@@ -148,7 +152,7 @@ public class HandleRef internal constructor(
      */
     public fun asFileMut(): Any? = inner.file
 
-    override fun asHandleRef(): HandleRef = this
+    override fun asHandleRef(): HandleRef = clone()
 
     public companion object {
         /**
@@ -201,3 +205,23 @@ public interface AsHandleRef {
      */
     public fun asRaw(): HANDLE = asHandleRef().asRawHandle()
 }
+
+internal fun handleRefTypeLayout(): TypeLayout<HandleRef> =
+    object : TypeLayout<HandleRef> {
+        override val alignBytes: Long = 8L
+        override val sizeBytes: Long = 8L
+
+        override fun readNative(addr: Long): HandleRef =
+            HandleRef.fromRawHandle(PrimitiveLayouts.I64.readNative(addr))
+
+        override fun writeNative(addr: Long, value: HandleRef) {
+            PrimitiveLayouts.I64.writeNative(addr, value.asRawHandle())
+        }
+
+        override fun readBytes(buf: ByteArray, offset: Int): HandleRef =
+            HandleRef.fromRawHandle(PrimitiveLayouts.I64.readBytes(buf, offset))
+
+        override fun writeBytes(buf: ByteArray, offset: Int, value: HandleRef) {
+            PrimitiveLayouts.I64.writeBytes(buf, offset, value.asRawHandle())
+        }
+    }
